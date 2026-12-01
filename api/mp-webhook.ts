@@ -7,6 +7,7 @@
 //                       Si está, se rechazan los avisos que no vengan firmados por Mercado Pago.
 import { dbConfigured, recordPayment } from './_lib/db.js'
 import { notifySale } from './_lib/mail.js'
+import { subtractSoldFromSheet } from './_lib/sheet.js'
 import { getMpOrder, mpConfigured, payStatus, validSignature } from './_lib/mercadopago.js'
 import { json } from './_lib/http.js'
 
@@ -29,6 +30,8 @@ export async function POST(request: Request): Promise<Response> {
       const paid = await recordPayment(order.external_reference, order.id, status)
       // Si el mail falla no se reintenta el webhook: el pago ya quedó registrado.
       if (paid) await notifySale(paid, process.env.SITE_URL || url.origin).catch((err) => console.error('sale mail failed', err))
+      // Si el catálogo sale de Google Sheets, el stock vendido también se descuenta en la planilla.
+      if (paid) await subtractSoldFromSheet(paid).catch((err) => console.error('sheet stock failed', err))
     }
     return json({ received: true })
   } catch (err) {
