@@ -2,6 +2,7 @@
 // Solo devuelve el estado: los datos del cliente no se exponen por esta ruta.
 import { dbConfigured, getMpOrderId, recordPayment } from './_lib/db.js'
 import { notifySale } from './_lib/mail.js'
+import { subtractSoldFromSheet } from './_lib/sheet.js'
 import { getMpOrder, mpConfigured, payStatus } from './_lib/mercadopago.js'
 import { json } from './_lib/http.js'
 
@@ -24,6 +25,8 @@ export async function GET(request: Request): Promise<Response> {
       const paid = await recordPayment(orderId, order.id, status).catch((err) => console.error('record payment failed', err))
       // El aviso al local sale una sola vez: acá o en el webhook, el primero que registra el pago.
       if (paid) await notifySale(paid, process.env.SITE_URL || url.origin).catch((err) => console.error('sale mail failed', err))
+      // Si el catálogo sale de Google Sheets, el stock vendido también se descuenta en la planilla.
+      if (paid) await subtractSoldFromSheet(paid).catch((err) => console.error('sheet stock failed', err))
     }
     return json({ status, orderId })
   } catch (err) {

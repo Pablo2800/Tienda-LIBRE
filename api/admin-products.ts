@@ -2,14 +2,33 @@
 import { guard } from './_lib/admin.js'
 import { listProducts, parseProduct, removeProduct, reorder, save } from './_lib/products.js'
 import { json } from './_lib/http.js'
+import { lastReport, sheetConfigured, sheetUrl, syncFromSheet } from './_lib/sheet.js'
+
+// Si el catálogo sale de Google Sheets, el panel muestra el link y cómo salió la última lectura.
+const sheetInfo = async () => (sheetConfigured() ? { url: sheetUrl(), report: await lastReport() } : null)
 
 export async function GET(request: Request): Promise<Response> {
   const denied = guard(request)
   if (denied) return denied
   try {
-    return json({ products: await listProducts({ includeHidden: true }) })
+    const products = await listProducts({ includeHidden: true })
+    return json({ products, sheet: await sheetInfo() })
   } catch (err) {
     console.error('list products failed', err)
+    return json({ error: 'db' }, 502)
+  }
+}
+
+// "Sincronizar ahora": lee la planilla de Google en el momento, sin esperar la lectura periódica.
+export async function POST(request: Request): Promise<Response> {
+  const denied = guard(request)
+  if (denied) return denied
+  if (!sheetConfigured()) return json({ error: 'sheet_not_configured' }, 400)
+  try {
+    const report = await syncFromSheet()
+    return json({ report, products: await listProducts({ includeHidden: true }), sheet: await sheetInfo() })
+  } catch (err) {
+    console.error('sheet sync failed', err)
     return json({ error: 'db' }, 502)
   }
 }

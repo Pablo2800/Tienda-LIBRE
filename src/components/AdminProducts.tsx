@@ -7,6 +7,9 @@ import { ProductArt } from './ProductArt'
 
 type Item = Product & { active: boolean; supplierName?: string; supplierEmail?: string }
 
+/** Catálogo desde Google Sheets: link a la planilla y resultado de la última lectura. */
+type Sheet = { url: string; report: { at: string; ok: boolean; products: number; hidden: number; problems: string[]; error?: string } | null }
+
 // El formulario guarda los números como texto para poder dejarlos vacíos mientras se escribe.
 type Draft = {
   id: string
@@ -111,6 +114,8 @@ export function AdminProducts({ password, onError }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [notice, setNotice] = useState('')
   const [loadError, setLoadError] = useState(false)
+  const [sheet, setSheet] = useState<Sheet | null>(null)
+  const [syncing, setSyncing] = useState(false)
 
   const call = useCallback(
     async (path: string, init: RequestInit = {}) => {
@@ -123,8 +128,22 @@ export function AdminProducts({ password, onError }: Props) {
   )
 
   useEffect(() => {
-    call('/api/admin-products').then(({ ok, data }) => (ok ? setProducts(data.products) : setLoadError(true)))
+    call('/api/admin-products').then(({ ok, data }) => {
+      if (!ok) return setLoadError(true)
+      setProducts(data.products)
+      setSheet(data.sheet)
+    })
   }, [call])
+
+  async function syncNow() {
+    setSyncing(true)
+    const { ok, data } = await call('/api/admin-products', { method: 'POST' })
+    setSyncing(false)
+    if (!ok) return setNotice('No se pudo leer la planilla. Probá de nuevo en un rato.')
+    setProducts(data.products)
+    setSheet(data.sheet)
+    setNotice(data.report.ok ? 'Planilla leída. En la tienda se ve en menos de un minuto.' : '')
+  }
 
   async function move(index: number, delta: number) {
     if (!products) return
@@ -144,6 +163,7 @@ export function AdminProducts({ password, onError }: Props) {
     return (
       <Editor
         draft={draft}
+        fromSheet={Boolean(sheet) && !draft.isNew}
         categories={[...new Set(products?.map((p) => p.category))]}
         call={call}
         onCancel={() => setDraft(null)}
@@ -166,10 +186,17 @@ export function AdminProducts({ password, onError }: Props) {
         <span className="text-sm text-muted">
           {products ? `${products.length} productos` : loadError ? 'No pudimos cargar los productos. Probá con Actualizar.' : 'Cargando…'}
         </span>
-        <button className="btn-primary w-auto px-5" onClick={() => setDraft(emptyDraft())}>
-          Agregar producto
-        </button>
+        {sheet ? (
+          <button className="btn-primary w-auto px-5" onClick={syncNow} disabled={syncing}>
+            {syncing ? 'Leyendo…' : 'Sincronizar ahora'}
+          </button>
+        ) : (
+          <button className="btn-primary w-auto px-5" onClick={() => setDraft(emptyDraft())}>
+            Agregar producto
+          </button>
+        )}
       </div>
+      {sheet && <SheetStatus sheet={sheet} />}
       {notice && <div className="rounded-[10px] border border-line bg-surface px-3.5 py-3 text-sm">{notice}</div>}
       <ul className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface">
         {products?.map((p, i) => {
@@ -191,17 +218,21 @@ export function AdminProducts({ password, onError }: Props) {
                 </div>
               </button>
               <div className="col-span-2 flex items-center justify-end gap-1 sm:col-span-1">
-                <button className="btn-ghost px-2.5 py-1.5 text-sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Subir ${p.name}`}>
-                  ↑
-                </button>
-                <button
-                  className="btn-ghost px-2.5 py-1.5 text-sm"
-                  onClick={() => move(i, 1)}
-                  disabled={i === products.length - 1}
-                  aria-label={`Bajar ${p.name}`}
-                >
-                  ↓
-                </button>
+                {!sheet && (
+                  <>
+                    <button className="btn-ghost px-2.5 py-1.5 text-sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Subir ${p.name}`}>
+                      ↑
+                    </button>
+                    <button
+                      className="btn-ghost px-2.5 py-1.5 text-sm"
+                      onClick={() => move(i, 1)}
+                      disabled={i === products.length - 1}
+                      aria-label={`Bajar ${p.name}`}
+                    >
+                      ↓
+                    </button>
+                  </>
+                )}
                 <button className="btn-ghost px-3 py-1.5 text-sm" onClick={() => setDraft(toDraft(p))}>
                   Editar
                 </button>
@@ -214,8 +245,41 @@ export function AdminProducts({ password, onError }: Props) {
   )
 }
 
+function SheetStatus({ sheet: { url, report } }: { sheet: Sheet }) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-[10px] border border-line bg-surface px-3.5 py-3 text-sm">
+      <p>
+        Los productos salen de la{' '}
+        <a href={url} target="_blank" rel="noreferrer" className="font-semibold underline">
+          planilla de Google
+        </a>
+        : nombre, precio, stock y demás se cambian ahí, y la tienda la vuelve a leer cada 2 minutos. Las fotos se cargan acá, con Editar.
+      </p>
+      {report && !report.ok && <p className="font-semibold text-warn">No se pudo leer la planilla: {report.error}</p>}
+      {report?.ok && (
+        <p className="text-muted">
+          Última lectura: {new Date(report.at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })} · {report.products} productos
+          {report.hidden > 0 && ` · ${report.hidden} ocultos porque ya no están en la planilla`}
+        </p>
+      )}
+      {report?.problems.length ? (
+        <details>
+          <summary className="cursor-pointer font-semibold text-warn">{report.problems.length} filas con problemas (no se publicaron)</summary>
+          <ul className="mt-1 list-disc pl-5">
+            {report.problems.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </div>
+  )
+}
+
 interface EditorProps {
   draft: Draft
+  /** El producto sale de la planilla: lo que se cambie acá, salvo fotos, se pisa en la próxima lectura. */
+  fromSheet: boolean
   categories: string[]
   call: (path: string, init?: RequestInit) => Promise<{ ok: boolean; data: Record<string, unknown> }>
   onCancel: () => void
@@ -223,7 +287,7 @@ interface EditorProps {
   onDeleted: (id: string) => void
 }
 
-function Editor({ draft: initial, categories, call, onCancel, onSaved, onDeleted }: EditorProps) {
+function Editor({ draft: initial, fromSheet, categories, call, onCancel, onSaved, onDeleted }: EditorProps) {
   const [d, setD] = useState(initial)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
@@ -309,6 +373,11 @@ function Editor({ draft: initial, categories, call, onCancel, onSaved, onDeleted
       }}
     >
       <h2 className="panel-title">{d.isNew ? 'Nuevo producto' : 'Editar producto'}</h2>
+      {fromSheet && (
+        <p className="rounded-[10px] border border-line bg-bg px-3.5 py-3 text-sm">
+          Este producto sale de la planilla de Google. Acá conviene cambiar solo fotos y videos: el resto se reemplaza con lo que diga la planilla.
+        </p>
+      )}
 
       <label className={LABEL}>
         Nombre
@@ -368,11 +437,19 @@ function Editor({ draft: initial, categories, call, onCancel, onSaved, onDeleted
 
       <fieldset className="flex flex-col gap-2 rounded-lg border border-line p-3">
         <legend className="px-1 text-[13px] font-semibold">Proveedor (solo si el producto es de otra tienda)</legend>
-        <span className="hint">Cuando se pague una venta con este producto, al proveedor le llega un mail con lo que se vendió de lo suyo. No se muestra en la tienda.</span>
+        <span className="hint">
+          Cuando se pague una venta con este producto, al proveedor le llega un mail con lo que se vendió de lo suyo. No se muestra en la tienda.
+        </span>
         <div className="grid gap-3.5 sm:grid-cols-2">
           <label className={LABEL}>
             Nombre del proveedor
-            <input className={INPUT} value={d.supplierName} onChange={(e) => set('supplierName', e.target.value)} maxLength={80} placeholder="Ej. Ortopedia Cuyo" />
+            <input
+              className={INPUT}
+              value={d.supplierName}
+              onChange={(e) => set('supplierName', e.target.value)}
+              maxLength={80}
+              placeholder="Ej. Ortopedia Cuyo"
+            />
           </label>
           <label className={LABEL}>
             Mail del proveedor

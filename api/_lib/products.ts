@@ -2,6 +2,7 @@
 // La primera vez se copia el catálogo de src/data/products.ts para no arrancar vacío.
 import { SEED_PRODUCTS, type Media, type Product, type ProductKind } from '../../src/data/products.js'
 import { db, dbConfigured } from './db.js'
+import { syncIfStale } from './sheet.js'
 
 /**
  * Producto como lo ve el panel. El proveedor (productos de otra tienda, que se venden a comisión)
@@ -55,8 +56,17 @@ function fromRow(r: Record<string, unknown>): AdminProduct {
 export async function listProducts({ includeHidden = false } = {}): Promise<AdminProduct[]> {
   if (!dbConfigured()) return SEED_PRODUCTS.map((p) => ({ ...p, active: true }))
   await seed()
+  // Si el catálogo sale de Google Sheets, cada pocos minutos se vuelve a leer la planilla.
+  await syncIfStale().catch((err) => console.error('sheet sync failed', err))
   const rows = await db(`SELECT * FROM products ${includeHidden ? '' : 'WHERE active'} ORDER BY position, name`)
   return rows.map(fromRow)
+}
+
+/** Todos los productos tal como están en la base, con su posición. */
+export async function rawProducts(): Promise<(AdminProduct & { position: number })[]> {
+  await seed()
+  const rows = await db(`SELECT * FROM products ORDER BY position, name`)
+  return rows.map((r) => ({ ...fromRow(r), position: Number(r.position) }))
 }
 
 /** Crea o actualiza un producto. Sin posición, uno nuevo va al final de la lista. */

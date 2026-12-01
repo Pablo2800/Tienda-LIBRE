@@ -153,6 +153,42 @@ de lo suyo, sin los datos del cliente; si responde, la respuesta le llega al loc
 
 Sin esas variables no se manda nada y la tienda funciona igual.
 
+## Productos y stock desde Google Sheets (opcional)
+
+Si el local maneja el stock en una planilla, la tienda puede tomar los productos de ahí. Cuando está configurado:
+
+- La tienda vuelve a leer la planilla cada 2 minutos (y al tocar **Sincronizar ahora** en /admin > Productos).
+- Cada fila es un producto. Los productos que se borran de la planilla quedan ocultos en la tienda (no se pierden sus fotos).
+- Al pagarse una venta, se descuenta el stock en la base y también en la columna Stock de la planilla.
+- Las fotos y videos se siguen cargando desde /admin, o se pueden poner links `https://` en una columna "Foto".
+- Las filas con problemas (sin precio, código repetido, mail de proveedor mal escrito) no se publican, y /admin las lista.
+
+**Columnas.** Se reconocen por el título, sin importar mayúsculas ni tildes, y en cualquier orden. Solo son obligatorias Nombre y Precio.
+
+| Dato | Títulos que se reconocen |
+| --- | --- |
+| Código (identifica el producto) | Código, Cod, SKU, ID, Referencia. Sin esta columna se usa el nombre. |
+| Nombre | Nombre, Producto, Artículo (o Descripción, si no hay otra) |
+| Precio | Precio, Precio de venta, PVP, Precio final. Acepta `$ 12.500,00`. |
+| Stock | Stock, Cantidad, Existencia, Unidades |
+| Otros | Categoría o Rubro, Marca, Detalle o Descripción, Talles (separados por coma o /), Indicación, Visible (Sí/No), Proveedor, Mail proveedor, A medida (Sí/No), Voluminoso (Sí/No), Foto |
+
+Puede haber filas de título o vacías arriba de los encabezados. Si el local tiene un Excel, se sube a Google Drive y se abre con Google Sheets (Archivo > Guardar como Hojas de cálculo de Google).
+
+**Configuración (una sola vez):**
+
+1. En [console.cloud.google.com](https://console.cloud.google.com), crear un proyecto (por ejemplo "Tienda LIBRE").
+2. En "APIs y servicios" > Biblioteca, buscar **Google Sheets API** y habilitarla.
+3. En "IAM y administración" > Cuentas de servicio, crear una cuenta (sin roles). Entrar a la cuenta > Claves > Agregar clave > JSON. Se descarga un archivo.
+4. Abrir la planilla, tocar **Compartir** y agregar como **Editor** el mail de la cuenta de servicio (termina en `iam.gserviceaccount.com`).
+5. En Vercel > Settings > Environment Variables:
+   - `GOOGLE_SHEET_ID`: el link de la planilla (o solo su id).
+   - `GOOGLE_SERVICE_ACCOUNT`: el contenido completo del archivo JSON descargado.
+   - `GOOGLE_SHEET_TAB` (opcional): el nombre de la pestaña, si no es la primera.
+6. Redeploy. En /admin > Productos aparece el link a la planilla y el resultado de la última lectura.
+
+El archivo JSON es una clave: no se comparte por chat ni se sube a GitHub.
+
 ## Botón de arrepentimiento
 
 Es obligatorio para tiendas online en Argentina (Resolución 424/2020). Está en el pie de la tienda: el

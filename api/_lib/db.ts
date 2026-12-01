@@ -70,6 +70,7 @@ export async function db(text: string, params: unknown[] = []) {
       q(`ALTER TABLE products ADD COLUMN IF NOT EXISTS supplier_name TEXT NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS supplier_email TEXT NOT NULL DEFAULT ''`),
     )
     .then(() => q(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY)`))
+    .then(() => q(`ALTER TABLE meta ADD COLUMN IF NOT EXISTS value TEXT NOT NULL DEFAULT ''`))
     .then(() =>
       q(`
     CREATE TABLE IF NOT EXISTS revocations (
